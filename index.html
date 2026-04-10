@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>Color Matcher Pro - Border & State Fixed</title>
+    <script src="https://cdn.jsdelivr.net/npm/p5@1.4.2/lib/p5.js"></script>
+    <style>
+        :root {
+            --bg-color: #0c0c0c;
+            --panel-bg: #1e1e1e;
+            --border-color: #333;
+            --text-main: #ffffff;
+            --text-dim: #888;
+            --accent-green: #00ff00;
+            --accent-red: #ff0000;
+        }
+
+        body {
+            margin: 0; background: var(--bg-color); color: var(--text-main);
+            font-family: 'Inter', -apple-system, sans-serif; display: flex;
+            height: 100vh; overflow: hidden;
+        }
+
+        #game-wrapper { display: flex; width: 100%; height: 100%; }
+
+        /* 메인 그리드 뷰 */
+        #main-view { flex: 1; display: flex; flex-direction: column; padding: 20px; gap: 20px; }
+        #canvas-holder { 
+            flex: 1; background: #000; border: 1px solid var(--border-color); 
+            position: relative; overflow: hidden; display: flex; justify-content: center; align-items: center;
+        }
+
+        /* 사이드 컨트롤 패널 */
+        #side-panel { width: 340px; background: var(--panel-bg); border-left: 1px solid var(--border-color); padding: 30px; display: flex; flex-direction: column; gap: 25px; }
+        .panel-section { border-bottom: 1px solid var(--border-color); padding-bottom: 25px; }
+        h3 { font-size: 11px; color: var(--text-dim); text-transform: uppercase; margin-bottom: 15px; letter-spacing: 1.5px; }
+
+        .color-compare { display: flex; gap: 12px; }
+        .color-box {
+            flex: 1; height: 100px; border-radius: 8px; border: 1px solid #000;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 12px; font-weight: 800; text-align: center;
+        }
+
+        .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; font-family: monospace; }
+        .stat-item { background: #111; padding: 12px; border-radius: 6px; border: 1px solid var(--border-color); font-size: 13px; }
+
+        .slider-row { display: flex; align-items: center; gap: 15px; margin-bottom: 15px; }
+        .slider-row label { width: 80px; font-size: 11px; color: var(--text-dim); font-weight: bold; }
+        input[type=range] { flex: 1; cursor: pointer; accent-color: #fff; }
+
+        button {
+            width: 100%; padding: 18px; background: #fff; color: #000; border: none;
+            font-weight: 900; cursor: pointer; border-radius: 8px; font-size: 15px; transition: 0.2s;
+        }
+        button:hover { background: #ddd; }
+        
+        #timer-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(12, 12, 12, 0.98); display: flex; flex-direction: column;
+            justify-content: center; align-items: center; z-index: 1000;
+        }
+        #target-large { width: 220px; height: 220px; border-radius: 16px; margin-bottom: 25px; border: 1px solid #444; }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+
+    <div id="game-wrapper">
+        <div id="main-view">
+            <div style="display:flex; justify-content: space-between; align-items: center;">
+                <span style="font-size: 20px; font-weight: 900;">COLOR CHASE <span style="color:#00ff00">PRO</span></span>
+                <span id="game-status" style="background: #222; padding: 5px 15px; border-radius: 20px; font-size: 11px;">READY</span>
+            </div>
+            
+            <div id="canvas-holder">
+                <div id="timer-overlay">
+                    <div id="target-large"></div>
+                    <h1 id="timer-count" style="font-size: 80px; margin: 0; font-weight: 900;">5</h1>
+                    <p style="color: #666; font-weight: bold; letter-spacing: 3px;">MEMORIZE THE COLOR</p>
+                </div>
+            </div>
+
+            <div style="background: #151515; padding: 25px; border-radius: 12px;">
+                <div class="slider-row"><label>HUE</label><input type="range" id="h-slider" min="0" max="360" value="180"></div>
+                <div class="slider-row"><label>SAT</label><input type="range" id="s-slider" min="0" max="100" value="100"></div>
+                <div class="slider-row"><label>BRI</label><input type="range" id="b-slider" min="0" max="100" value="100"></div>
+            </div>
+        </div>
+
+        <div id="side-panel">
+            <div class="panel-section">
+                <h3>Live Comparison</h3>
+                <div class="color-compare">
+                    <div class="color-box" id="picked-view">YOUR PICK</div>
+                    <div class="color-box" id="target-view">TARGET</div>
+                </div>
+            </div>
+            <div class="panel-section">
+                <h3>Values</h3>
+                <div class="stats-grid">
+                    <div class="stat-item">H: <span id="val-h">0</span></div>
+                    <div class="stat-item">S: <span id="val-s">0</span></div>
+                    <div class="stat-item">B: <span id="val-b">0</span></div>
+                    <div class="stat-item">HEX: <span id="val-hex">#000000</span></div>
+                </div>
+            </div>
+            <div class="panel-section" style="border:none; margin-top: auto;">
+                <div id="result-score" style="text-align: center; margin-bottom: 20px; font-size: 50px; font-weight: 900; height: 60px;"></div>
+                <button id="action-btn" onclick="handleButtonClick()">SUBMIT GUESS</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let targetColor = { h: 0, s: 0, b: 0 };
+        let userColor = { h: 180, s: 100, b: 100 };
+        let gameState = 'MEMORIZING';
+        let timerCount = 5;
+        let gridStep = 20;
+        let countdownInterval = null;
+
+        const hSlider = document.getElementById('h-slider');
+        const sSlider = document.getElementById('s-slider');
+        const bSlider = document.getElementById('b-slider');
+
+        function setup() {
+            const holder = document.getElementById('canvas-holder');
+            const cnv = createCanvas(holder.clientWidth, holder.clientHeight);
+            cnv.parent('canvas-holder');
+            colorMode(HSB, 360, 100, 100, 100);
+            startNewRound();
+        }
+
+        function draw() {
+            background(8);
+            
+            if (gameState !== 'MEMORIZING') {
+                // 그리드 좌표 계산
+                let targetX = floor(map(targetColor.h, 0, 360, 0, width) / gridStep) * gridStep;
+                let targetY = floor(map(100 - targetColor.b, 0, 100, 0, height) / gridStep) * gridStep;
+                
+                let userX = floor(map(userColor.h, 0, 360, 0, width) / gridStep) * gridStep;
+                let userY = floor(map(100 - userColor.b, 0, 100, 0, height) / gridStep) * gridStep;
+
+                for (let x = 0; x < width; x += gridStep) {
+                    for (let y = 0; y < height; y += gridStep) {
+                        let h = map(x, 0, width, 0, 360);
+                        let b = map(y, 0, height, 100, 0);
+                        
+                        let isTargetCell = (x === targetX && y === targetY);
+                        let isUserCell = (x === userX && y === userY);
+
+                        if (gameState === 'RESULT') {
+                            if (isTargetCell) {
+                                // ⭐️ 정답 칸: 순수 초록 테두리 강제 적용
+                                stroke(120, 100, 100); strokeWeight(4); 
+                                fill(targetColor.h, userColor.s, targetColor.b, 100);
+                            } else if (isUserCell) {
+                                // ⭐️ 내 선택 칸: 순수 빨강 테두리 강제 적용
+                                stroke(0, 100, 100); strokeWeight(4);
+                                fill(userColor.h, userColor.s, userColor.b, 100);
+                            } else {
+                                noStroke();
+                                fill(h, userColor.s, b, 20); // 나머지 칸 연하게
+                            }
+                        } else {
+                            noStroke();
+                            fill(h, userColor.s, b, 100);
+                        }
+                        rect(x, y, gridStep - 1, gridStep - 1);
+                    }
+                }
+
+                if (gameState === 'INPUT') drawIndicator(userX + gridStep/2, userY + gridStep/2);
+                syncUI();
+            }
+        }
+
+        function drawIndicator(cx, cy) {
+            push();
+            translate(cx, cy);
+            stroke(0, 0, 0); strokeWeight(5); noFill();
+            ellipse(0, 0, 30, 30);
+            stroke(0, 0, 100); strokeWeight(2);
+            ellipse(0, 0, 30, 30);
+            line(-20, 0, 20, 0); line(0, -20, 0, 20);
+            pop();
+        }
+
+        function syncUI() {
+            if (gameState === 'INPUT') {
+                userColor.h = floor(hSlider.value);
+                userColor.s = floor(sSlider.value);
+                userColor.b = floor(bSlider.value);
+            }
+            // p5 HSB 값을 CSS RGB로 안전하게 변환
+            let c = color(userColor.h, userColor.s, userColor.b);
+            document.getElementById('picked-view').style.backgroundColor = `rgb(${floor(red(c))},${floor(green(c))},${floor(blue(c))})`;
+            document.getElementById('val-h').innerText = userColor.h;
+            document.getElementById('val-s').innerText = userColor.s;
+            document.getElementById('val-b').innerText = userColor.b;
+            document.getElementById('val-hex').innerText = "#" + hex(red(c), 2) + hex(green(c), 2) + hex(blue(c), 2);
+        }
+
+        function startNewRound() {
+            // ⭐️ 기존 타이머 중복 실행 방지 및 초기화
+            if (countdownInterval) {
+                clearInterval(countdownInterval);
+                countdownInterval = null;
+            }
+
+            gameState = 'MEMORIZING';
+            timerCount = 5;
+            
+            // 타겟 컬러 생성
+            targetColor = { h: floor(random(360)), s: floor(random(60, 100)), b: floor(random(40, 90)) };
+
+            // UI 초기화
+            let tc = color(targetColor.h, targetColor.s, targetColor.b);
+            let tRgb = `rgb(${floor(red(tc))},${floor(green(tc))},${floor(blue(tc))})`;
+            document.getElementById('target-large').style.backgroundColor = tRgb;
+            document.getElementById('target-view').style.backgroundColor = tRgb;
+            
+            document.getElementById('timer-overlay').classList.remove('hidden');
+            document.getElementById('timer-count').innerText = timerCount;
+            document.getElementById('game-status').innerText = "MEMORIZING...";
+            document.getElementById('result-score').innerText = "";
+            document.getElementById('action-btn').innerText = "SUBMIT GUESS";
+
+            // 카운트다운 시작
+            countdownInterval = setInterval(() => {
+                timerCount--;
+                document.getElementById('timer-count').innerText = timerCount;
+                if (timerCount <= 0) {
+                    clearInterval(countdownInterval);
+                    countdownInterval = null;
+                    gameState = 'INPUT';
+                    document.getElementById('timer-overlay').classList.add('hidden');
+                    document.getElementById('game-status').innerText = "MATCH THE COLOR";
+                    document.getElementById('target-view').style.backgroundColor = "#222";
+                }
+            }, 1000);
+        }
+
+        function handleButtonClick() {
+            if (gameState === 'INPUT') {
+                calculateScore();
+            } else if (gameState === 'RESULT') {
+                startNewRound();
+            }
+        }
+
+        function calculateScore() {
+            gameState = 'RESULT';
+            let hDiff = abs(targetColor.h - userColor.h);
+            if (hDiff > 180) hDiff = 360 - hDiff; // 원형 거리 계산 보존
+            
+            let hScore = map(hDiff, 0, 180, 100, 0);
+            if (hDiff <= 15) hScore = map(hDiff, 0, 15, 100, 85);
+
+            let sDiff = abs(targetColor.s - userColor.s);
+            let bDiff = abs(targetColor.b - userColor.b);
+            let sScore = max(0, 100 - sDiff * 1.5);
+            let bScore = max(0, 100 - bDiff * 1.5);
+
+            let finalScore = floor((hScore * 0.75) + (sScore * 0.125) + (bScore * 0.125));
+            document.getElementById('result-score').innerText = finalScore + "%";
+            document.getElementById('action-btn').innerText = "NEXT ROUND";
+            
+            let tc = color(targetColor.h, targetColor.s, targetColor.b);
+            document.getElementById('target-view').style.backgroundColor = `rgb(${floor(red(tc))},${floor(green(tc))},${floor(blue(tc))})`;
+        }
+
+        function mousePressed() { updateFromMouse(); }
+        function mouseDragged() { updateFromMouse(); }
+        function updateFromMouse() {
+            if (gameState === 'INPUT' && mouseX > 0 && mouseX < width && mouseY > 0 && mouseY < height) {
+                userColor.h = floor(map(mouseX, 0, width, 0, 360));
+                userColor.b = floor(map(mouseY, 0, height, 100, 0));
+                hSlider.value = userColor.h; 
+                bSlider.value = userColor.b;
+            }
+        }
+
+        function windowResized() {
+            const holder = document.getElementById('canvas-holder');
+            resizeCanvas(holder.clientWidth, holder.clientHeight);
+        }
+    </script>
+</body>
+</html>
